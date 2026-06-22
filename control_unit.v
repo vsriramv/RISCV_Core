@@ -82,7 +82,7 @@ module control_unit (
           {12{instruction[31]}}, instruction[19:12], instruction[20], instruction[30:21], 1'b0
         };  // it is always in multiples of two bytes
         reg_write = 1'b1;
-        is_jmp = 1'b0;
+        is_jmp = 1'b1;
       end
       OP_JALR: begin
         imm = {{20{instruction[31]}}, instruction[31:20]};
@@ -102,7 +102,7 @@ module control_unit (
         alu_src = 1'b1;
       end
       OP_STR: begin
-        imm = {{20{instruction[31]}}, instruction[31:25], instruction[4:0]};
+        imm = {{20{instruction[31]}}, instruction[31:25], instruction[11:7]};
         is_mem = 1'b1;
         alu_ctrl = 4'b0000;
         alu_src = 1'b1;
@@ -123,6 +123,68 @@ module control_unit (
   end
 
 endmodule
+
+module fsm (
+    input wire clk,
+    input reset,
+    output reg ir_write,
+    output reg pc_write,
+    output reg mem_write,
+    output reg reg_write
+);
+
+  localparam BOOT = 3'd5;
+  localparam FETCH = 3'd0;
+  localparam DECODE = 3'd1;
+  localparam EXECUTE = 3'd2;
+  localparam MEMORY = 3'd3;
+  localparam WRITEBACK = 3'd4;
+
+  reg [2:0] state, next_state;
+
+  always @(*) begin
+    pc_write  = 1'b0;
+    mem_write = 1'b0;
+    ir_write  = 1'b0;
+    reg_write = 1'b0;
+    case (state)
+      BOOT: next_state = FETCH;
+      FETCH: begin
+        next_state = DECODE;
+        //pc_write   = 1'b1;
+        ir_write   = 1'b1;
+      end
+      DECODE: next_state = EXECUTE;
+      EXECUTE: next_state = MEMORY;
+      MEMORY: begin
+        next_state = WRITEBACK;
+        mem_write  = 1'b1;
+      end
+      WRITEBACK: begin
+        next_state = FETCH;
+        reg_write  = 1'b1;
+        pc_write   = 1'b1;
+      end
+    endcase
+  end
+
+  always @(posedge clk) begin
+    if (reset) begin
+      state <= BOOT;
+      pc_write  = 1'b0;
+      mem_write = 1'b0;
+      ir_write  = 1'b0;
+      reg_write = 1'b0;
+    end else begin
+      state <= next_state;
+    end
+  end
+
+endmodule
+
+
+
+
 
 
 

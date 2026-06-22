@@ -13,56 +13,62 @@ module risc_core (
     //output wire zero 
 );
 
-  wire [4:0] rs1, rs2, rd;
+  wire pc_write, fsm_reg_write, fsm_mem_write, enable_write_back;
 
+
+  reg [31:0] IR;
+  wire ir_write;
+
+  reg [31:0] REGA, REGB, REGM;
+  wire [4:0] rs1, rs2, rd;
   wire [3:0] alu_ctrl;
-  wire [31:0] rs1_val, rs2_val, alu_out;
   wire reg_write, alu_src;
   wire zero;
-  wire [31:0] operand_1;
-  wire [31:0] operand_2;
-  wire [31:0] imm;
   wire is_jmp, is_jalr;
-  wire [31:0] target_pc;
   wire is_branch, take_branch;
   wire is_mem, mem_write;
-  wire [31:0] mem_out;
-  reg  [31:0] write_back;
-  wire [31:0] next_pc;
+  wire is_lui, is_auipc;
+  wire [31:0] imm;
+  wire [31:0] rs1_val, rs2_val;
+
+  reg  [31:0] REGY;
+  reg  [31:0] next_pc;
+  wire [31:0] alu_out;
+  wire [31:0] target_pc;
   wire [31:0] pc;
   wire [31:0] pc_plus4;
-  wire is_lui, is_auipc;
 
-  assign operand_1 = is_auipc ? pc : rs1_val;
-  assign operand_2 = (alu_src) ? imm : rs2_val;
-  assign pc_plus4 = pc + 32'h00000004;
-  assign target_pc = is_jalr ? ((rs1_val+imm) & ~32'd1) : pc+imm; // for byte alignment we are forcing it to be 0 (LSB)
-  //assign write_back = is_jmp ? pc_plus4 : alu_out;
-  assign next_pc = ((is_branch & take_branch) || is_jmp) ? target_pc : pc_plus4;
-  assign mem_write = (is_mem & ~reg_write);
+  reg  [31:0] REGZ;
+  wire [31:0] mem_out;
+  wire [31:0] write_back;
 
-
-  always @(*) begin
-    if (is_jmp) write_back = pc_plus4;
-    else if (is_mem & reg_write) write_back = mem_out;
-    else if (is_lui) write_back = imm;
-    else write_back = alu_out;
-  end
-
-  assign current_pc = pc;
-
-  memory MEM (
+  // FSM 
+  fsm CTRL_FSM (
       .clk(clk),
-      .funct3(instruction[14:12]),
       .reset(reset),
-      .adr(alu_out),
-      .w_en(mem_write),
-      .wdata(rs2_val),
-      .rdata(mem_out)
+      .pc_write(pc_write),
+      .reg_write(fsm_reg_write),
+      .mem_write(fsm_mem_write),
+      .ir_write(ir_write)
   );
 
+  // FETCH
+  program_counter PC (
+      .clk(clk),
+      .reset(reset),
+      .next_pc(next_pc),
+      .pc_write(pc_write),
+      .pc(pc)
+  );
+
+  always @(posedge clk) begin
+    if (ir_write) IR <= instruction;
+    //$display("%d,%b", target_pc, is_jmp);
+  end
+
+  // DECODE
   control_unit CU (
-      .instruction(instruction),
+      .instruction(IR),
       .rs1(rs1),
       .rs2(rs2),
       .rd(rd),
@@ -78,10 +84,68 @@ module risc_core (
       .is_auipc(is_auipc)
   );
 
+  always @(posedge clk) begin
+    REGA <= is_auipc ? pc : rs1_val;
+    REGB <= (alu_src) ? imm : rs2_val;
+    REGM <= rs2_val;
+    //$display("%d", rs2_val);
+  end
+
+  // ALU_ops or BRANCH_ops
+
+  alu ALU (
+      .alu_ctrl(alu_ctrl),
+      .rs1(REGA),
+      .rs2(REGB),
+      .rd(alu_out),
+      .zero(zero)
+  );
+
+  branch_unit BU (
+      .a(REGA),
+      .b(REGB),
+      .funct3(IR[14:12]),
+      .take_branch(take_branch)
+  );
+
+  assign pc_plus4 = pc + 32'h00000004;
+  assign target_pc = is_jalr ? ((rs1_val+imm) & ~32'd1) : pc+imm; // for byte alignment we are forcing it to be 0 (LSB)
+
+
+  always @(posedge clk) begin
+    REGY <= alu_out;
+  end
+
+
+  // MEMORY_ops 
+
+  assign mem_write = (is_mem & ~reg_write & fsm_mem_write);
+
+  memory MEM (
+      .clk(clk),
+      .funct3(IR[14:12]),
+      .adr(REGY),
+      .w_en(mem_write),
+      .wdata(REGM),
+      .rdata(mem_out)
+  );
+
+
+  always @(posedge clk) begin
+    if (is_jmp) REGZ <= pc_plus4;
+    else if (is_lui) REGZ <= imm;
+    else REGZ <= alu_out;
+    next_pc <= ((is_branch & take_branch) || is_jmp) ? target_pc : pc_plus4;
+  end
+
+  assign write_back = (is_mem & reg_write) ? mem_out : REGZ;
+  assign enable_write_back = reg_write & fsm_reg_write;
+
+  // WRITEBACK 
   register_file RF (
       .clk(clk),
       .reset(reset),
-      .w_en(reg_write),
+      .w_en(enable_write_back),  // should be 1 only at the write_back stage
       .wadr(rd),
       .wdata(write_back),
       .radr1(rs1),
@@ -90,30 +154,8 @@ module risc_core (
       .rdata2(rs2_val)
   );
 
-  program_counter PC (
-      .clk(clk),
-      .reset(reset),
-      .next_pc(next_pc),
-      .pc(pc)
-  );
-
-  branch_unit BU (
-      .a(rs1_val),
-      .b(rs2_val),
-      .funct3(instruction[14:12]),
-      .take_branch(take_branch)
-  );
-
-
-  alu ALU (
-      .alu_ctrl(alu_ctrl),
-      .rs1(rs1_val),
-      .rs2(operand_2),
-      .rd(alu_out),
-      .zero(zero)
-  );
-
   //assign zero   = zero;  // let it be there for now
+  assign current_pc = pc;
   assign result = write_back;
 
 endmodule

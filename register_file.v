@@ -18,7 +18,7 @@ module register_file #(
 
   localparam NUM_REGS = 1 << ADDR_WIDTH;
 
-  reg [WIDTH-1:0] registers[NUM_REGS:0];
+  reg [WIDTH-1:0] registers[NUM_REGS-1:0];
   reg [WIDTH-1:0] reg0 = {WIDTH{1'b0}};
   integer i;
 
