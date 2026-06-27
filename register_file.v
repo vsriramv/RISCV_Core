@@ -34,12 +34,12 @@ module register_file #(
     end
   end
 
-  //assign rdata1 = (radr1=={ADDR_WIDTH{1'b0}}) ? reg0 : (w_en && wadr==radr1) ? wdata : registers[radr1];
-  //assign rdata2 = (radr2=={ADDR_WIDTH{1'b0}}) ? reg0 : (w_en && wadr==radr2) ? wdata : registers[radr2];
+  assign rdata1 = (radr1=={ADDR_WIDTH{1'b0}}) ? reg0 : (w_en && wadr==radr1) ? wdata : registers[radr1];
+  assign rdata2 = (radr2=={ADDR_WIDTH{1'b0}}) ? reg0 : (w_en && wadr==radr2) ? wdata : registers[radr2];
 
   // for single cycle cpu combinational loop happens 
-  assign rdata1 = (radr1 == {ADDR_WIDTH{1'b0}}) ? reg0 : registers[radr1];
-  assign rdata2 = (radr2 == {ADDR_WIDTH{1'b0}}) ? reg0 : registers[radr2];
+  //assign rdata1 = (radr1 == {ADDR_WIDTH{1'b0}}) ? reg0 : registers[radr1];
+  //assign rdata2 = (radr2 == {ADDR_WIDTH{1'b0}}) ? reg0 : registers[radr2];
 
   // zero should be checked first
 endmodule
